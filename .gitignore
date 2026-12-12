@@ -1,0 +1,12 @@
+# Research inputs used to build/calibrate the skill.
+# Not redistributed with the skill (see NOTICE):
+# the shipped data files are data/vocab.tsv and data/replacements.tsv.
+/clear/
+/data/sources/
+/readability-research.md
+/wordlist-reuse.md
+
+# Local-only artefacts
+.writing-ignore.csv
+__pycache__/
+*.pyc

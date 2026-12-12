@@ -1,0 +1,22 @@
+Attribution and licence notes for the data files in this repository.
+
+Tier vocabulary (data/vocab.tsv) — CC BY-SA 4.0
+Derived from per-lemma frequency and dispersion counts over:
+  - FineWeb-Edu content (ODC-By 1.0)
+  - Wikimedia content (Wikibooks, Wikipedia mainspace, Wikivoyage;
+    CC BY-SA 4.0)
+  - Stack Exchange content (CC BY-SA 4.0)
+No corpus text is redistributed; only derived counts/word lists.
+
+Replacement list (data/replacements.tsv) — CC0
+Adapted from the plain-language word list at plainlanguage.gov
+(U.S. federal public domain, CC0): "don't say -> say" pairs with
+markup removed and comma-joined variants split into entries.
+
+Code (scripts/, tests/) — MIT, see LICENSE.
+
+Research-only materials (not redistributed with this skill):
+  - CLEAR corpus (CommonLit Ease of Readability) — used only to
+    calibrate thresholds and sanity-check scores.
+  - The Go "readability" program — used only as a comparison
+    reference for formula/syllable behaviour.
