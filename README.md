@@ -62,6 +62,8 @@ semicolons. A sentence or fragment is flagged when it contains more than
 - Words are formed from letters and digits, with internal apostrophes allowed
   (`don't`, `law's`). Hyphenated compounds count as separate words:
   `snow-white` counts as `snow` and `white`.
+- Words containing a digit (`0`–`9`), such as `2026`, `3D`, or `h264`, are
+  treated as data or identifiers and are not counted.
 - Each piece of detected technical text counts as **one word**: a URL, an email
   address, an XML/HTML tag, a Markdown link, or a backtick code span.
 - Common abbreviations and initials such as `Mr.`, `e.g.`, and `J. R. R.` are
@@ -82,6 +84,8 @@ for review, no matter how short or long it is.
 - Hyphenated entries also register each part, matching how text is split into
   words.
 - Technical text is skipped automatically, as described below.
+- Words containing a digit (`0`–`9`), such as `2026`, `3D`, or `h264`, are
+  treated as data or identifiers and are skipped.
 - Occurrences are counted across all checked files and literal `--text` input.
   Case variants are combined, and words are printed in lowercase.
 - The list is sorted by descending count, then alphabetically for ties.

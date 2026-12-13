@@ -12,6 +12,10 @@ Two independent checks are performed:
   directory, then each parent directory; the first one found is used.
   If no list is found, the script exits with an error.
 
+Words containing a digit (0-9), such as ``2026``, ``3D``, or
+``h264``, are treated as data or identifiers and ignored by both
+checks.
+
 Hyphenated compounds are counted as separate words, so "snow-white"
 is "snow" plus "white", and each part is checked separately.
 
@@ -69,6 +73,10 @@ VOCAB_FILE_NAME = ".vocab-list"
 # compound such as "snow-white" yields two words, "snow" and "white".
 # Surrounding punctuation is not part of the token.
 TOKEN_RE = re.compile(r"[^\W_]+(?:['’][^\W_]+)*", re.UNICODE)
+
+# Tokens containing an ASCII digit are data or identifiers rather than
+# prose words, so they are ignored by both checks.
+DIGIT_RE = re.compile(r"[0-9]")
 
 # Fills technical text while keeping the text length and, therefore,
 # every character offset unchanged.  It is not a word character and
@@ -227,6 +235,13 @@ def load_vocab_words(path: Path) -> set[str]:
 def _normalize_word(token: str) -> str:
     """Lowercase *token* and use a straight apostrophe."""
     return token.lower().replace("\u2019", "'")
+
+
+def _word_tokens(text: str) -> list[str]:
+    """Return prose word tokens, excluding words that contain digits."""
+    return [
+        token for token in TOKEN_RE.findall(text) if not DIGIT_RE.search(token)
+    ]
 
 
 def _is_accepted_word(token: str, vocabulary: set[str]) -> bool:
@@ -712,12 +727,12 @@ def analyse_sentence(
 
     *sentence* is the text shown in diagnostics.  *masked_sentence*
     is the same span with technical text replaced by filler; words
-    are counted from it.  *technical_count* is the number of
-    technical spans, each of which counts as one word.
+    are counted from it.  Words containing digits are ignored.
+    *technical_count* is the number of technical spans, each of
+    which counts as one word.
     """
     analysis_text = sentence if masked_sentence is None else masked_sentence
-    tokens = TOKEN_RE.findall(analysis_text)
-    word_count = len(tokens) + technical_count
+    word_count = len(_word_tokens(analysis_text)) + technical_count
     if word_count == 0:
         return None
     return SentenceResult(sentence=sentence, word_count=word_count)
@@ -740,8 +755,9 @@ def print_instructions(limit: int, vocab_path: Path) -> None:
     print()
     print(
         "Sentences are split at periods, exclamation marks, question marks, "
-        "colons, and semicolons. A link, email address, XML/HTML tag, or "
-        "backtick code span counts as one word."
+        "colons, and semicolons. Words containing digits (0-9) are ignored. "
+        "A link, email address, XML/HTML tag, or backtick code span counts "
+        "as one word."
     )
     print()
     print("Step 1 — Update the vocabulary list first:")
@@ -752,8 +768,8 @@ def print_instructions(limit: int, vocab_path: Path) -> None:
         "lowercase (matching is case-insensitive), then rerun this script "
         "so those words are no longer reported. The first .vocab-list found "
         "in the current directory or a parent directory is used. Links, "
-        "email addresses, XML/HTML tags, and backtick code are ignored "
-        "automatically and do not need to be listed."
+        "email addresses, XML/HTML tags, backtick code, and words containing "
+        "digits are ignored automatically and do not need to be listed."
     )
     print()
     print("Step 2 — Revise selectively:")
@@ -804,7 +820,7 @@ def print_diagnostics(
         ):
             print(f"{count:>5}  {word}")
     else:
-        print(f"Success: every word is listed in {vocab_path}.")
+        print("Success: no unrecognized words were found.")
     print()
 
     print("Sentence length check")
@@ -915,7 +931,7 @@ def collect_results(
             if result is None:
                 continue
             sentences.append(result)
-            for token in TOKEN_RE.findall(masked_sentence):
+            for token in _word_tokens(masked_sentence):
                 if not _is_accepted_word(token, vocabulary):
                     unrecognized[_normalize_word(token)] += 1
     return CheckResults(sentences=sentences, unrecognized=unrecognized)
