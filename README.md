@@ -115,6 +115,9 @@ xhtml
 The ignore file should be updated **before** revising text, then the checker
 should be rerun so the new terms are excluded from the diagnostics.
 
+A default .writing-ignore file for English is provided in `data/english.csv`
+to help you get started, or you can customize your own.
+
 ## Output
 
 The script prints two sections, in this order:
