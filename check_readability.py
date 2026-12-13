@@ -758,8 +758,8 @@ def print_instructions(limit: float) -> None:
     print("- a direct quotation;")
     print("- necessary technical terminology;")
     print(
-        "- a proper name, formula, code identifier, URL, or citation that "
-        "cannot be shortened without changing its meaning;"
+        "- a proper name, formula, code identifier, URL, citation, or heading "
+        "that cannot be shortened without changing its meaning;"
     )
     print(
         "- wording where a shorter alternative would be inaccurate, "
