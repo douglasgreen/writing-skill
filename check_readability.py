@@ -1,32 +1,30 @@
 #!/usr/bin/env python3
-"""Check per-sentence readability with a modified LIX test.
+"""Check sentence length and vocabulary.
 
-LIX (läsbarhetsindex) is normally
+Two independent checks are performed:
 
-    LIX = A / B + (C * 100) / A
+* Sentence length.  Every sentence or sentence fragment longer than
+  ``--limit`` words (default 25) is reported.  Sentences are split at
+  periods (and other sentence-ending punctuation), colons, and
+  semicolons.
+* Vocabulary.  Every word not listed in ``.vocab-list`` is reported,
+  regardless of its length.  The list is searched for in the current
+  directory, then each parent directory; the first one found is used.
+  If no list is found, the script exits with an error.
 
-where A is the number of words, B is the number of periods/clauses
-(defined by a period, colon, or capital first letter), and C is the
-number of long words (more than 6 letters).  Hyphenated compounds
-are counted as separate words, so "snow-white" is "snow" plus
-"white" and each part is checked against the long-word threshold.
+Hyphenated compounds are counted as separate words, so "snow-white"
+is "snow" plus "white", and each part is checked separately.
 
-This script applies the formula to one sentence at a time.  For a
-single sentence, its capital first letter and terminal punctuation
-count as 1 toward B (not 2), and each colon in the sentence adds 1
-to B, so B = 1 + (number of colons in the sentence).
+Words listed in ``.vocab-list`` (one per line; blank lines and ``#``
+comments are allowed) are treated as well-known in context -- proper
+names, accepted domain jargon, common words, and the like.  Entries
+are matched case-insensitively, so they should be written in
+lowercase.  They are not reported by the vocabulary check.
 
-Words listed in ``~/.writing-ignore`` (one per line; blank lines and
-``#`` comments are allowed) are treated as well-known in context --
-proper names, accepted domain jargon, and the like.  Entries are
-matched case-insensitively, so they should be written in lowercase.
-They are not counted as long words and are not printed as words to
-revise.
-
-Technical text is detected automatically and never contributes to
-the long-word count or the list of words to revise.  Each detected
-item counts as one word toward A, and the text inside it is not
-split into separate words.  Detected items include:
+Technical text is detected automatically and is excluded from the
+vocabulary check.  Each detected item counts as one word toward the
+length of its sentence, and the text inside it is not split into
+separate words.  Detected items include:
 
 * Markdown links and images, including their label and URL.
 * Bare URLs, angle-bracket autolinks, and root-relative paths.
@@ -42,11 +40,11 @@ adjacent items are not merged into one long sentence.
 
 Usage examples:
 
-    python3 check_readability.py --limit=40 draft.txt
-    python3 check_readability.py --limit=40 clear/CLEAR_corpus_final.csv
-    python3 check_readability.py --limit=40 ghp.wiki/home.md
-    python3 check_readability.py --limit=40 --text "A long sentence ..."
-    cat draft.txt | python3 check_readability.py --limit=40
+    python3 check_readability.py --limit=25 draft.txt
+    python3 check_readability.py --limit=25 clear/CLEAR_corpus_final.csv
+    python3 check_readability.py --limit=25 ghp.wiki/home.md
+    python3 check_readability.py --limit=25 --text "A long sentence ..."
+    cat draft.txt | python3 check_readability.py --limit=25
 
 CSV files containing an ``Excerpt`` column (as in the CLEAR corpus)
 have that column checked.  With no file argument, text is read from
@@ -60,8 +58,11 @@ import bisect
 import csv
 import re
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
+
+VOCAB_FILE_NAME = ".vocab-list"
 
 # A word token: letters/digits, optionally joined internally by an
 # apostrophe ("don't", "law's").  Hyphens are separators, so a
@@ -142,14 +143,16 @@ class TechnicalSpan:
     kind: str
 
 
-@dataclass
+@dataclass(frozen=True)
 class SentenceResult:
     sentence: str
-    lix: float
-    word_count: int  # A
-    period_count: int  # B
-    long_word_count: int  # C (non-ignored long words, with repeats)
-    long_words: list[str]  # non-ignored long words, de-duplicated
+    word_count: int
+
+
+@dataclass
+class CheckResults:
+    sentences: list[SentenceResult]
+    unrecognized: Counter[str]
 
 
 @dataclass
@@ -162,26 +165,45 @@ class PreparedText:
     technical_counts: list[int] = field(default_factory=list)
 
 
-def load_ignore_words(path: Path | None = None) -> set[str]:
-    """Load ignored words from ~/.writing-ignore (or *path*).
+def find_vocab_file(start: Path | None = None) -> Path:
+    """Return the nearest ``.vocab-list`` at or above *start*.
+
+    The search begins in *start* (the current directory by default),
+    then moves to each parent directory.  The first file found is
+    returned; higher directories are not consulted.  A missing file
+    is an error, not an empty vocabulary.
+    """
+    directory = (start or Path.cwd()).resolve()
+    origin = directory
+    while True:
+        candidate = directory / VOCAB_FILE_NAME
+        if candidate.is_file():
+            return candidate
+        parent = directory.parent
+        if parent == directory:
+            raise FileNotFoundError(
+                f"no {VOCAB_FILE_NAME} found in {origin} or any parent "
+                f"directory; create one or pass --vocab-file"
+            )
+        directory = parent
+
+
+def load_vocab_words(path: Path) -> set[str]:
+    """Load accepted words from *path*.
 
     One word per line is the expected format, but entries separated
     by whitespace or commas on a line are also accepted.  Blank
-    lines and ``#`` comments are skipped.  A missing file yields an
-    empty set.  Entries are lowercased so matching is always
+    lines and ``#`` comments are skipped.  Words of any length are
+    allowed.  Entries are lowercased so matching is always
     case-insensitive.  Hyphenated entries also register each part,
     matching the way hyphenated text is split into words.
     """
-    if path is None:
-        path = Path.home() / ".writing-ignore"
-    else:
-        path = path.expanduser()
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except (FileNotFoundError, OSError):
-        return set()
+    except OSError as error:
+        raise OSError(f"cannot read vocabulary list {path}: {error}") from error
 
-    ignored: set[str] = set()
+    vocabulary: set[str] = set()
     for line in lines:
         line = line.strip()
         if not line or line.startswith("#"):
@@ -192,29 +214,29 @@ def load_ignore_words(path: Path | None = None) -> set[str]:
             cleaned = entry.strip("\"“”‘’()[]{}<>.;:")
             if not cleaned:
                 continue
-            ignored.add(cleaned.lower())
+            vocabulary.add(_normalize_word(cleaned))
             # Hyphenated compounds are separate words elsewhere, so
-            # register their parts as ignored words as well.
+            # register their parts as accepted words as well.
             for part in re.split(r"[-\u2010\u2011]", cleaned):
                 part = part.strip("\"“”‘’()[]{}<>.;:")
                 if part:
-                    ignored.add(part.lower())
-    return ignored
+                    vocabulary.add(_normalize_word(part))
+    return vocabulary
 
 
-def _is_ignored(token: str, ignored: set[str]) -> bool:
-    lowered = token.lower()
-    if lowered in ignored:
+def _normalize_word(token: str) -> str:
+    """Lowercase *token* and use a straight apostrophe."""
+    return token.lower().replace("\u2019", "'")
+
+
+def _is_accepted_word(token: str, vocabulary: set[str]) -> bool:
+    lowered = _normalize_word(token)
+    if lowered in vocabulary:
         return True
-    # "university's" should be ignored if "university" is.
-    for suffix in ("'s", "’s"):
-        if lowered.endswith(suffix) and lowered[: -len(suffix)] in ignored:
-            return True
+    # "university's" should be accepted if "university" is.
+    if lowered.endswith("'s") and lowered[:-2] in vocabulary:
+        return True
     return False
-
-
-def _letter_count(token: str) -> int:
-    return sum(1 for char in token if char.isalpha())
 
 
 # Technical-text detection -----------------------------------------------
@@ -529,11 +551,11 @@ def split_sentence_ranges(
 ) -> list[tuple[int, int]]:
     """Return (start, end) offsets of sentences in *text*.
 
-    A sentence ends at '.', '!' or '?' (plus any closing quotes or
-    brackets) when what follows starts a new sentence, at a blank
-    line, at a Markdown block boundary, or at the end of the text.
-    Colons and semicolons do not end a sentence.  Common
-    abbreviations and initials are not treated as sentence ends.
+    A sentence ends at a colon or semicolon, at '.', '!' or '?'
+    (plus any closing quotes or brackets) when what follows starts
+    a new sentence, at a blank line, at a Markdown block boundary,
+    or at the end of the text.  Common abbreviations and initials
+    are not treated as sentence ends.
     """
     boundaries = boundaries or set()
     ranges: list[tuple[int, int]] = []
@@ -566,6 +588,13 @@ def split_sentence_ranges(
                 start = ahead
                 index = ahead
                 continue
+            index += 1
+            continue
+
+        # Colons and semicolons always separate sentences/fragments.
+        if char in ":;":
+            close(index + 1)
+            start = index + 1
             index += 1
             continue
 
@@ -638,7 +667,7 @@ def split_sentences(text: str) -> list[str]:
     ]
 
 
-# Preparation and scoring -------------------------------------------------
+# Preparation and analysis ------------------------------------------------
 
 
 def _technical_counts(
@@ -675,12 +704,11 @@ def prepare_text(text: str) -> PreparedText:
 
 def analyse_sentence(
     sentence: str,
-    ignored: set[str],
     *,
     masked_sentence: str | None = None,
     technical_count: int = 0,
 ) -> SentenceResult | None:
-    """Compute the modified (per-sentence) LIX for one sentence.
+    """Count the words in one sentence.
 
     *sentence* is the text shown in diagnostics.  *masked_sentence*
     is the same span with technical text replaced by filler; words
@@ -689,68 +717,49 @@ def analyse_sentence(
     """
     analysis_text = sentence if masked_sentence is None else masked_sentence
     tokens = TOKEN_RE.findall(analysis_text)
-    word_count = len(tokens) + technical_count  # A
+    word_count = len(tokens) + technical_count
     if word_count == 0:
         return None
-
-    # The sentence itself counts as 1 toward B; each colon adds 1.
-    period_count = 1 + analysis_text.count(":")  # B
-
-    long_occurrences = [
-        token
-        for token in tokens
-        if _letter_count(token) > 6 and not _is_ignored(token, ignored)
-    ]
-    long_word_count = len(long_occurrences)  # C
-
-    # De-duplicate for display, keeping the order first seen.
-    seen: set[str] = set()
-    long_words: list[str] = []
-    for token in long_occurrences:
-        key = token.lower()
-        if key not in seen:
-            seen.add(key)
-            long_words.append(token)
-
-    lix = word_count / period_count + (long_word_count * 100) / word_count
-    return SentenceResult(
-        sentence=sentence,
-        lix=lix,
-        word_count=word_count,
-        period_count=period_count,
-        long_word_count=long_word_count,
-        long_words=long_words,
-    )
+    return SentenceResult(sentence=sentence, word_count=word_count)
 
 
 # Output ------------------------------------------------------------------
 
 
-def print_instructions(limit: float) -> None:
-    limit_text = f"{limit:g}"
+def print_instructions(limit: int, vocab_path: Path) -> None:
     print("Instructions for the chatbot")
     print("----------------------------")
+    print(f"Vocabulary list: {vocab_path}")
+    print(f"Maximum length: {limit} words per sentence or fragment")
+    print()
     print(
-        f"Goal: Improve the writing by reducing the difficulty of each hard "
-        f"sentence below the LIX limit of {limit_text}, by using shorter "
-        f"words and shorter sentences."
+        "Goal: Improve the writing by keeping every sentence or sentence "
+        f"fragment at or below {limit} words and by replacing or accepting "
+        "every unrecognized vocabulary word."
     )
     print()
-    print("Step 1 — Update ~/.writing-ignore first:")
     print(
-        "Before editing any text, add proper names and accepted technical "
-        "or domain jargon that should not be altered to ~/.writing-ignore, "
-        "one term per line and all in lowercase (matching is "
-        "case-insensitive), then rerun this script so those terms are "
-        "excluded from the long-word count and output. Links, email "
-        "addresses, XML/HTML tags, and backtick code are ignored "
+        "Sentences are split at periods, exclamation marks, question marks, "
+        "colons, and semicolons. A link, email address, XML/HTML tag, or "
+        "backtick code span counts as one word."
+    )
+    print()
+    print("Step 1 — Update the vocabulary list first:")
+    print(
+        "Before editing any text, add proper names, accepted technical or "
+        "domain jargon, and ordinary words that should not be changed to "
+        "the vocabulary list shown above, one word per line and all in "
+        "lowercase (matching is case-insensitive), then rerun this script "
+        "so those words are no longer reported. The first .vocab-list found "
+        "in the current directory or a parent directory is used. Links, "
+        "email addresses, XML/HTML tags, and backtick code are ignored "
         "automatically and do not need to be listed."
     )
     print()
     print("Step 2 — Revise selectively:")
     print(
-        "Only rewrite a sentence if doing so improves the writing. Leave a "
-        "sentence unchanged if revising it would not make it better — for "
+        "Only rewrite a sentence or word if doing so improves the writing. "
+        "Leave text unchanged if revising it would not make it better — for "
         "example:"
     )
     print("- a simple list (where splitting items apart is worse);")
@@ -768,58 +777,62 @@ def print_instructions(limit: float) -> None:
     print()
     print("Step 3 — Rerun and verify:")
     print(
-        "Rerun this script to check for any remaining sentences above the "
-        "limit. The task is considered successful if no sentences exceed "
+        "Rerun this script to check for words that are still missing from "
+        "the vocabulary list and for any sentence or fragment above the "
+        "limit. The task is considered successful if every word that should "
+        "stay is in the vocabulary list and no sentence or fragment exceeds "
         "the limit, or if there is a clear rationale for leaving each "
-        "remaining flagged sentence unchanged."
+        "remaining flagged item unchanged."
     )
     print()
 
 
-def _format_score(value: float) -> str:
-    """Format a score with enough precision to show it exceeds a limit.
+def print_diagnostics(
+    results: CheckResults, limit: int, vocab_path: Path
+) -> None:
+    print("Vocabulary check")
+    print("----------------")
+    if results.unrecognized:
+        distinct = len(results.unrecognized)
+        total = sum(results.unrecognized.values())
+        print(
+            f"Words not in {vocab_path} ({distinct} distinct, {total} total), "
+            "most frequent first:"
+        )
+        for word, count in sorted(
+            results.unrecognized.items(), key=lambda item: (-item[1], item[0])
+        ):
+            print(f"{count:>5}  {word}")
+    else:
+        print(f"Success: every word is listed in {vocab_path}.")
+    print()
 
-    Two decimal places (trailing zero trimmed) avoids a score such
-    as 40.02 being displayed as "40.0" next to a limit of 40.
-    """
-    text = f"{value:.2f}"
-    if text.endswith("0"):
-        text = text[:-1]
-    return text
-
-
-def print_diagnostics(results: list[SentenceResult], limit: float) -> None:
-    print("Diagnostic results")
-    print("------------------")
-    flagged = [result for result in results if result.lix > limit]
-    limit_text = f"{limit:g}"
+    print("Sentence length check")
+    print("---------------------")
+    flagged = [
+        result for result in results.sentences if result.word_count > limit
+    ]
+    checked_label = (
+        "sentence or fragment"
+        if len(results.sentences) == 1
+        else "sentences and fragments"
+    )
+    flagged_label = "exceeds" if len(flagged) == 1 else "exceed"
     print(
-        f"Checked {len(results)} sentence(s) against the LIX limit of "
-        f"{limit_text}; {len(flagged)} exceed it."
+        f"Checked {len(results.sentences)} {checked_label} against the limit "
+        f"of {limit} words; {len(flagged)} {flagged_label} the limit."
     )
     print()
 
     if not flagged:
         print(
-            f"Success: No sentences exceed the LIX limit of {limit_text}. "
-            "All sentences are at or below the limit."
+            f"Success: no sentence or fragment exceeds the limit of "
+            f"{limit} words."
         )
         return
 
     for result in flagged:
-        print(
-            f"LIX {_format_score(result.lix)} "
-            f"(A={result.word_count}, B={result.period_count}, "
-            f"C={result.long_word_count}): {result.sentence}"
-        )
-        if result.long_words:
-            for word in result.long_words:
-                print(f"- {word}")
-        else:
-            print(
-                "- (no long words; the sentence length alone exceeds the "
-                "limit)"
-            )
+        print(f"{result.word_count} words: {result.sentence}")
         print()
 
 
@@ -866,9 +879,9 @@ def read_segments(path: Path) -> list[str]:
 
 def collect_results(
     paths: list[str],
-    ignored: set[str],
+    vocabulary: set[str],
     extra_texts: list[str] | None = None,
-) -> list[SentenceResult]:
+) -> CheckResults:
     segments: list[str] = list(extra_texts or [])
     stdin_text: str | None = None
     for raw_path in paths:
@@ -879,7 +892,8 @@ def collect_results(
         else:
             segments.extend(read_segments(Path(raw_path)))
 
-    results: list[SentenceResult] = []
+    sentences: list[SentenceResult] = []
+    unrecognized: Counter[str] = Counter()
     for segment in segments:
         prepared = prepare_text(segment)
         for (start, end), technical_count in zip(
@@ -895,28 +909,31 @@ def collect_results(
                 continue
             result = analyse_sentence(
                 sentence,
-                ignored,
                 masked_sentence=masked_sentence,
                 technical_count=technical_count,
             )
-            if result is not None:
-                results.append(result)
-    return results
+            if result is None:
+                continue
+            sentences.append(result)
+            for token in TOKEN_RE.findall(masked_sentence):
+                if not _is_accepted_word(token, vocabulary):
+                    unrecognized[_normalize_word(token)] += 1
+    return CheckResults(sentences=sentences, unrecognized=unrecognized)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Check per-sentence readability using a modified LIX test "
-            "and print instructions plus diagnostics for simplifying "
-            "hard sentences."
+            "Check sentence length and vocabulary, then print instructions "
+            "and diagnostics for improving the text."
         )
     )
     parser.add_argument(
         "--limit",
-        type=float,
-        default=40.0,
-        help="maximum allowed LIX score per sentence (default: 40)",
+        type=int,
+        default=25,
+        metavar="WORD_COUNT",
+        help="maximum allowed words per sentence or fragment (default: 25)",
     )
     parser.add_argument(
         "--text",
@@ -926,11 +943,17 @@ def main(argv: list[str] | None = None) -> int:
         help="check this literal text (can be repeated)",
     )
     parser.add_argument(
+        "--vocab-file",
         "--ignore-file",
+        dest="vocab_file",
         type=Path,
         default=None,
         metavar="PATH",
-        help="ignore-list file (default: ~/.writing-ignore)",
+        help=(
+            "vocabulary file (default: nearest .vocab-list found in the "
+            "current directory or a parent; --ignore-file is accepted as "
+            "an alias)"
+        ),
     )
     parser.add_argument(
         "paths",
@@ -944,7 +967,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.limit <= 0:
-        parser.error("--limit must be a positive number")
+        parser.error("--limit must be a positive integer")
 
     if not args.paths and not args.text and sys.stdin.isatty():
         parser.error(
@@ -952,15 +975,20 @@ def main(argv: list[str] | None = None) -> int:
         )
     paths = args.paths or ([] if args.text else ["-"])
 
-    ignored = load_ignore_words(args.ignore_file)
     try:
-        results = collect_results(paths, ignored, extra_texts=args.text)
+        vocab_path = (
+            args.vocab_file.expanduser()
+            if args.vocab_file is not None
+            else find_vocab_file()
+        )
+        vocabulary = load_vocab_words(vocab_path)
+        results = collect_results(paths, vocabulary, extra_texts=args.text)
     except OSError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
 
-    print_instructions(args.limit)
-    print_diagnostics(results, args.limit)
+    print_instructions(args.limit, vocab_path)
+    print_diagnostics(results, args.limit, vocab_path)
     return 0
 
 

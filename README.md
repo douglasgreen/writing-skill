@@ -1,50 +1,39 @@
-# Modified LIX Readability Checker
+# Sentence Length and Vocabulary Checker
 
-`check_readability.py` checks prose one sentence at a time with a modified
-[LIX](https://en.wikipedia.org/wiki/Lix_(readability_test))
-(*läsbarhetsindex*) score. It prints instructions for a chatbot or editor,
-followed by diagnostics showing every sentence that exceeds a difficulty
-limit and the long words that caused it.
+`check_readability.py` checks prose in two independent ways and prints
+instructions for a chatbot or editor, followed by diagnostics:
+
+1. **Sentence length** — flags every sentence or sentence fragment longer than
+   a word limit. The default limit is 25 words.
+2. **Vocabulary** — flags every word that is not in `.vocab-list`, regardless
+   of word length, along with how often it occurs in the document.
 
 The script has no third-party dependencies and runs on Python 3.10 or newer.
 
-## Formula
-
-The standard LIX formula is:
-
-```text
-LIX = A / B + (C * 100) / A
-```
-
-For this checker, each sentence is evaluated independently:
-
-- `A` is the number of words in the sentence.
-- `B` is `1 + the number of colons` in the sentence. The sentence's initial
-  capital and terminal punctuation count as the same single period, not two.
-- `C` is the number of long words, where a long word has more than 6 letters.
-
-Lower scores are easier. A common medium-difficulty limit is around 40.
-
-Hyphenated compounds are split into separate words: `snow-white` counts as
-`snow` and `white`, and each part is checked against the 6-letter threshold.
-
 ## Quick start
 
+The checker needs a `.vocab-list` in the current directory or one of its
+parents; see [Finding the vocabulary file](#finding-the-vocabulary-file).
+Alternatively, pass a file explicitly with `--vocab-file`.
+
 ```bash
-# Check a plain text file
-python3 check_readability.py --limit=40 draft.txt
+# Check a text file (the limit defaults to 25 words)
+python3 check_readability.py draft.txt
+
+# Set a different word limit
+python3 check_readability.py --limit=30 draft.txt
 
 # Check the Excerpt column of a CSV file (for example, the CLEAR corpus)
-python3 check_readability.py --limit=40 clear/CLEAR_corpus_final.csv
+python3 check_readability.py clear/CLEAR_corpus_final.csv
 
 # Check Markdown files, such as a wiki
-python3 check_readability.py --limit=40 ghp.wiki/home.md
+python3 check_readability.py ghp.wiki/home.md
 
 # Read from standard input
-cat draft.txt | python3 check_readability.py --limit=40
+cat draft.txt | python3 check_readability.py
 
 # Check a one-off sentence
-python3 check_readability.py --limit=40 \
+python3 check_readability.py \
   --text "The customer-facing implementation requires considerably detailed documentation."
 ```
 
@@ -52,8 +41,9 @@ python3 check_readability.py --limit=40 \
 
 | Option | Description |
 | --- | --- |
-| `--limit=N` | Maximum allowed LIX score per sentence. Default: `40`. |
-| `--ignore-file=PATH` | Use a different ignore list instead of `~/.writing-ignore`. |
+| `--limit=WORD_COUNT` | Maximum allowed words per sentence or fragment. Default: `25`. |
+| `--vocab-file=PATH` | Use a specific vocabulary file instead of searching for `.vocab-list`. |
+| `--ignore-file=PATH` | Older name for `--vocab-file`; still accepted. |
 | `--text=TEXT` | Check literal text. May be repeated. |
 | `FILE ...` | Text or CSV files to check. `-` reads standard input. |
 
@@ -61,12 +51,85 @@ When reading a CSV file, the script checks the `Excerpt` column when present,
 then falls back to other likely text columns. With no file arguments, it reads
 from standard input.
 
-## Automatically ignored technical text
+## Sentence length check
+
+Sentences are split at periods, exclamation marks, question marks, colons, and
+semicolons. A sentence or fragment is flagged when it contains more than
+`--limit` words.
+
+- Colons and semicolons end a unit. For example, `This is one fragment; this is
+  another.` produces two units, each checked separately.
+- Words are formed from letters and digits, with internal apostrophes allowed
+  (`don't`, `law's`). Hyphenated compounds count as separate words:
+  `snow-white` counts as `snow` and `white`.
+- Each piece of detected technical text counts as **one word**: a URL, an email
+  address, an XML/HTML tag, a Markdown link, or a backtick code span.
+- Common abbreviations and initials such as `Mr.`, `e.g.`, and `J. R. R.` are
+  not treated as sentence ends.
+
+The default limit of 25 words is a starting point. Use `--limit` to make the
+check stricter or looser.
+
+## Vocabulary check
+
+Every word in the checked prose is looked up in the vocabulary list, not just
+long words. A word in the list is accepted; a word not in the list is printed
+for review, no matter how short or long it is.
+
+- Matching is case-insensitive. `Symfony` matches `symfony`.
+- A possessive is accepted when its base word is: `university's` is accepted
+  when `university` is listed.
+- Hyphenated entries also register each part, matching how text is split into
+  words.
+- Technical text is skipped automatically, as described below.
+- Occurrences are counted across all checked files and literal `--text` input.
+  Case variants are combined, and words are printed in lowercase.
+- The list is sorted by descending count, then alphabetically for ties.
+
+## Finding the vocabulary file
+
+The file is named `.vocab-list`. The script searches for it in the current
+directory, then in each parent directory. The first file found is used and the
+search stops; a file in a higher directory is ignored when a nearer one exists.
+If no `.vocab-list` is found, the script reports an error and exits with
+status `2`.
+
+Use `--vocab-file PATH` to point at a specific file instead. The older
+`--ignore-file PATH` name is still accepted as an alias.
+
+The vocabulary file contains words that are well known in the current context,
+such as common words, proper names, and accepted domain jargon:
+
+```text
+# One word per line. Comments and blank lines are allowed.
+the
+and
+customer
+commonlit
+gleim
+symfony
+xhtml
+```
+
+- Words of any length are allowed.
+- Entries should be lowercase.
+- Matching is case-insensitive, so an existing uppercase entry still works.
+- Blank lines and lines starting with `#` are ignored.
+- Entries may also be separated by whitespace or commas on a line.
+
+The vocabulary file should be updated **before** revising text, then the
+checker rerun so the new terms no longer appear in the diagnostics.
+
+A starter vocabulary list for English is provided in `data/english.csv`. It
+contains words of seven or more letters, so for the vocabulary check you will
+usually want to add shorter common words and copy or extend it as your
+project's `.vocab-list`.
+
+## Automatically handled technical text
 
 Technical text is detected before sentence splitting and word counting. Each
-inline technical item counts as **one word** toward `A`, is never checked for
-length, and is never listed as a word to revise. Its internal words are not
-counted separately.
+technical item counts as **one word** toward the sentence length and is never
+listed as a vocabulary word. Its internal words are not counted separately.
 
 The following are handled automatically:
 
@@ -83,81 +146,64 @@ block, are not treated as prose sentences.
 
 Markdown structure is also recognized: headings, list items, numbered items,
 task checkboxes, blockquotes, and table rows start new units, so adjacent
-items are not merged into one artificially long sentence. Markdown markers
-are not counted as words.
+items are not merged into one artificially long sentence. Markdown markers are
+not counted as words.
 
-Technical text does not need to be added to the ignore file. Technical
+Technical text does not need to be added to the vocabulary file. Technical
 identifiers that are *not* formatted as code, such as `SC-BROWSER-01` or
-non-backticked domain terms, still count normally; add those to the ignore
-file if they should be left alone.
-
-## The ignore file
-
-The default ignore file is `~/.writing-ignore`. It contains words that are
-well known in the current context, such as proper names and accepted domain
-jargon:
-
-```text
-# One term per line. Comments and blank lines are allowed.
-commonlit
-gleim
-symfony
-xhtml
-```
-
-- Entries should be lowercase.
-- Matching is case-insensitive, so an existing uppercase entry still works.
-- Ignored words are not counted as long words and are not printed as words to
-  revise.
-- Hyphenated entries also register each part, matching how the text is split.
-- A missing ignore file is treated as an empty list.
-
-The ignore file should be updated **before** revising text, then the checker
-should be rerun so the new terms are excluded from the diagnostics.
-
-A default .writing-ignore file for English is provided in `data/english.csv`
-to help you get started, or you can customize your own.
+non-backticked domain terms, still count normally; add those to the vocabulary
+file if they should be accepted.
 
 ## Output
 
-The script prints two sections, in this order:
+The script prints the **Instructions for the chatbot** first — the
+vocabulary-list location, the word limit, the sentence-splitting rules, the
+vocabulary-file update step, guidance on when text should be left unchanged,
+and the rerun/verify step. The instructions are followed by two diagnostic
+sections, in this order.
 
-1. **Instructions for the chatbot** — the goal, the ignore-file step, guidance
-   on when a flagged sentence should be left unchanged, and the rerun/verify
-   step.
-2. **Diagnostic results** — every sentence above the limit, its LIX score and
-   `A`/`B`/`C` breakdown, followed by a bulleted list of its non-ignored long
-   words.
-
-For example:
+The **Vocabulary check** lists every unrecognized word and its count, most
+frequent first:
 
 ```text
-LIX 83.0 (A=8, B=1, C=6): The customer-facing implementation requires considerably detailed documentation.
-- customer
-- implementation
-- requires
-- considerably
-- detailed
-- documentation
+Vocabulary check
+----------------
+Words not in /project/.vocab-list (3 distinct, 5 total), most frequent first:
+    3  implementation
+    1  considerably
+    1  documentation
 ```
 
-If no sentence exceeds the limit, the script prints a success message instead
-of a list.
+The **Sentence length check** lists every unit above the limit, in document
+order, with its word count:
+
+```text
+Sentence length check
+---------------------
+Checked 4 sentences and fragments against the limit of 25 words; 2 exceed the limit.
+
+27 words: The customer-facing implementation requires considerably detailed documentation.
+26 words: Another sentence that keeps going and going well past the limit.
+```
+
+If either check finds nothing, that section prints a success message instead.
 
 ## Design notes and limitations
 
 - The checker does not modify the input text. It is intended to guide a
   separate editing pass.
-- It always exits with status `0` after a successful check, even when
-  sentences exceed the limit. Missing or unreadable input exits with status
-  `2`.
-- Sentence splitting handles common abbreviations such as `Mr.`, `e.g.`,
-  `i.e.`, `a.m.`, and `p.m.`, but natural-language sentence boundaries are
-  inherently ambiguous.
+- It exits with status `0` after a successful check, even when it reports
+  vocabulary words or long sentences. Missing or unreadable input, a missing
+  `.vocab-list`, or an unreadable `--vocab-file` exits with status `2`.
+- Natural-language sentence boundaries are inherently ambiguous. Abbreviation
+  handling covers common cases, but unusual abbreviations may split or merge
+  units incorrectly.
+- Colons and semicolons are always treated as boundaries, including in rare
+  non-prose uses such as times (`10:30`).
 - Non-code technical terms, unusual identifiers, and domain-specific
-  abbreviations still need to be listed in `~/.writing-ignore`.
+  abbreviations still need to be listed in `.vocab-list`.
 - Full URLs and formatted Markdown remain visible in the diagnostic sentence
-  text, even though their contents are excluded from the score.
+  text, even though their contents are excluded from the checks.
 
 ## Testing
 
@@ -165,10 +211,11 @@ The script can be tested against the CLEAR corpus excerpts and the Markdown
 samples in `ghp.wiki/`:
 
 ```bash
-python3 check_readability.py --limit=40 clear/CLEAR_corpus_final.csv
-python3 check_readability.py --limit=40 ghp.wiki/*.md
+python3 check_readability.py clear/CLEAR_corpus_final.csv
+python3 check_readability.py ghp.wiki/*.md
 ```
 
-The important checks are that technical text is not listed as long words,
-case-insensitive ignore terms disappear from the diagnostics, and every
-remaining flagged sentence has a clear reason to be revised or left as is.
+The important checks are that technical text is not listed as vocabulary, that
+case-insensitive vocabulary entries disappear from the diagnostics, that words
+of every length are checked, and that every remaining flagged sentence or
+fragment has a clear reason to be revised or left as is.
