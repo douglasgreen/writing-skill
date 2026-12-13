@@ -4,7 +4,7 @@
 instructions for a chatbot or editor, followed by diagnostics:
 
 1. **Sentence length** — flags every sentence or sentence fragment longer than
-   a word limit. The default limit is 25 words.
+   a word limit. The default limit is 35 words.
 2. **Vocabulary** — flags every word that is not in `.vocab-list`, regardless
    of word length, along with how often it occurs in the document.
 
@@ -17,7 +17,7 @@ parents; see [Finding the vocabulary file](#finding-the-vocabulary-file).
 Alternatively, pass a file explicitly with `--vocab-file`.
 
 ```bash
-# Check a text file (the limit defaults to 25 words)
+# Check a text file (the limit defaults to 35 words)
 python3 check_readability.py draft.txt
 
 # Set a different word limit
@@ -41,7 +41,7 @@ python3 check_readability.py \
 
 | Option | Description |
 | --- | --- |
-| `--limit=WORD_COUNT` | Maximum allowed words per sentence or fragment. Default: `25`. |
+| `--limit=WORD_COUNT` | Maximum allowed words per sentence or fragment. Default: `35`. |
 | `--vocab-file=PATH` | Use a specific vocabulary file instead of searching for `.vocab-list`. |
 | `--ignore-file=PATH` | Older name for `--vocab-file`; still accepted. |
 | `--text=TEXT` | Check literal text. May be repeated. |
@@ -69,7 +69,7 @@ semicolons. A sentence or fragment is flagged when it contains more than
 - Common abbreviations and initials such as `Mr.`, `e.g.`, and `J. R. R.` are
   not treated as sentence ends.
 
-The default limit of 25 words is a starting point. Use `--limit` to make the
+The default limit of 35 words is a starting point. Use `--limit` to make the
 check stricter or looser.
 
 ## Vocabulary check

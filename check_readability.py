@@ -4,7 +4,7 @@
 Two independent checks are performed:
 
 * Sentence length.  Every sentence or sentence fragment longer than
-  ``--limit`` words (default 25) is reported.  Sentences are split at
+  ``--limit`` words (default 35) is reported.  Sentences are split at
   periods (and other sentence-ending punctuation), colons, and
   semicolons.
 * Vocabulary.  Every word not listed in ``.vocab-list`` is reported,
@@ -44,11 +44,11 @@ adjacent items are not merged into one long sentence.
 
 Usage examples:
 
-    python3 check_readability.py --limit=25 draft.txt
-    python3 check_readability.py --limit=25 clear/CLEAR_corpus_final.csv
-    python3 check_readability.py --limit=25 ghp.wiki/home.md
-    python3 check_readability.py --limit=25 --text "A long sentence ..."
-    cat draft.txt | python3 check_readability.py --limit=25
+    python3 check_readability.py --limit=35 draft.txt
+    python3 check_readability.py --limit=35 clear/CLEAR_corpus_final.csv
+    python3 check_readability.py --limit=35 ghp.wiki/home.md
+    python3 check_readability.py --limit=35 --text "A long sentence ..."
+    cat draft.txt | python3 check_readability.py --limit=35
 
 CSV files containing an ``Excerpt`` column (as in the CLEAR corpus)
 have that column checked.  With no file argument, text is read from
@@ -947,9 +947,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--limit",
         type=int,
-        default=25,
+        default=35,
         metavar="WORD_COUNT",
-        help="maximum allowed words per sentence or fragment (default: 25)",
+        help="maximum allowed words per sentence or fragment (default: 35)",
     )
     parser.add_argument(
         "--text",
