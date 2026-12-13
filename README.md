@@ -23,7 +23,7 @@ For this checker, each sentence is evaluated independently:
   capital and terminal punctuation count as the same single period, not two.
 - `C` is the number of long words, where a long word has more than 6 letters.
 
-Lower scores are easier. A common medium-difficulty limit is around 30.
+Lower scores are easier. A common medium-difficulty limit is around 40.
 
 Hyphenated compounds are split into separate words: `snow-white` counts as
 `snow` and `white`, and each part is checked against the 6-letter threshold.
@@ -32,19 +32,19 @@ Hyphenated compounds are split into separate words: `snow-white` counts as
 
 ```bash
 # Check a plain text file
-python3 check_readability.py --limit=30 draft.txt
+python3 check_readability.py --limit=40 draft.txt
 
 # Check the Excerpt column of a CSV file (for example, the CLEAR corpus)
-python3 check_readability.py --limit=30 clear/CLEAR_corpus_final.csv
+python3 check_readability.py --limit=40 clear/CLEAR_corpus_final.csv
 
 # Check Markdown files, such as a wiki
-python3 check_readability.py --limit=30 ghp.wiki/home.md
+python3 check_readability.py --limit=40 ghp.wiki/home.md
 
 # Read from standard input
-cat draft.txt | python3 check_readability.py --limit=30
+cat draft.txt | python3 check_readability.py --limit=40
 
 # Check a one-off sentence
-python3 check_readability.py --limit=30 \
+python3 check_readability.py --limit=40 \
   --text "The customer-facing implementation requires considerably detailed documentation."
 ```
 
@@ -52,7 +52,7 @@ python3 check_readability.py --limit=30 \
 
 | Option | Description |
 | --- | --- |
-| `--limit=N` | Maximum allowed LIX score per sentence. Default: `30`. |
+| `--limit=N` | Maximum allowed LIX score per sentence. Default: `40`. |
 | `--ignore-file=PATH` | Use a different ignore list instead of `~/.writing-ignore`. |
 | `--text=TEXT` | Check literal text. May be repeated. |
 | `FILE ...` | Text or CSV files to check. `-` reads standard input. |
@@ -162,8 +162,8 @@ The script can be tested against the CLEAR corpus excerpts and the Markdown
 samples in `ghp.wiki/`:
 
 ```bash
-python3 check_readability.py --limit=30 clear/CLEAR_corpus_final.csv
-python3 check_readability.py --limit=30 ghp.wiki/*.md
+python3 check_readability.py --limit=40 clear/CLEAR_corpus_final.csv
+python3 check_readability.py --limit=40 ghp.wiki/*.md
 ```
 
 The important checks are that technical text is not listed as long words,

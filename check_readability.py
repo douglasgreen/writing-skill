@@ -42,11 +42,11 @@ adjacent items are not merged into one long sentence.
 
 Usage examples:
 
-    python3 check_readability.py --limit=30 draft.txt
-    python3 check_readability.py --limit=30 clear/CLEAR_corpus_final.csv
-    python3 check_readability.py --limit=30 ghp.wiki/home.md
-    python3 check_readability.py --limit=30 --text "A long sentence ..."
-    cat draft.txt | python3 check_readability.py --limit=30
+    python3 check_readability.py --limit=40 draft.txt
+    python3 check_readability.py --limit=40 clear/CLEAR_corpus_final.csv
+    python3 check_readability.py --limit=40 ghp.wiki/home.md
+    python3 check_readability.py --limit=40 --text "A long sentence ..."
+    cat draft.txt | python3 check_readability.py --limit=40
 
 CSV files containing an ``Excerpt`` column (as in the CLEAR corpus)
 have that column checked.  With no file argument, text is read from
@@ -780,7 +780,7 @@ def _format_score(value: float) -> str:
     """Format a score with enough precision to show it exceeds a limit.
 
     Two decimal places (trailing zero trimmed) avoids a score such
-    as 30.02 being displayed as "30.0" next to a limit of 30.
+    as 40.02 being displayed as "40.0" next to a limit of 40.
     """
     text = f"{value:.2f}"
     if text.endswith("0"):
@@ -915,8 +915,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--limit",
         type=float,
-        default=30.0,
-        help="maximum allowed LIX score per sentence (default: 30)",
+        default=40.0,
+        help="maximum allowed LIX score per sentence (default: 40)",
     )
     parser.add_argument(
         "--text",
