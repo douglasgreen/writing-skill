@@ -763,7 +763,8 @@ def print_instructions(limit: int, vocab_path: Path) -> None:
     print("Step 1 — Update the vocabulary list first:")
     print(
         "Before editing any text, add proper names, accepted technical or "
-        "domain jargon, and ordinary words that should not be changed to "
+        "domain jargon, valid grammatical forms of already-listed words, "
+        " and ordinary words that should not be changed to "
         "the vocabulary list shown above, one word per line and all in "
         "lowercase (matching is case-insensitive), then rerun this script "
         "so those words are no longer reported. The first .vocab-list found "
